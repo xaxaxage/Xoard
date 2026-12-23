@@ -43,7 +43,7 @@ public sealed partial class MainViewModel : IXoardControl
                 throw new ControlException(ControlErrorCodes.Unavailable, "Звуковой движок не запущен.");
         }
 
-        return new PlayInfo(item.File.FileName, item.Name, item.Handle.Duration.TotalSeconds, args.PreviewOnly);
+        return new PlayInfo(item.File.Key, item.Name, item.Handle.Duration.TotalSeconds, args.PreviewOnly);
     });
 
     public Task StopAllAsync(CancellationToken ct)
@@ -209,7 +209,7 @@ public sealed partial class MainViewModel : IXoardControl
     public Task<DeletedInfo> DeleteSoundAsync(SoundRefArgs args, CancellationToken ct) => OnUi(() =>
     {
         var item = FindSound(args.Name, args.Id);
-        var info = new DeletedInfo(item.File.FileName, item.Name);
+        var info = new DeletedInfo(item.File.Key, item.Name);
         Delete(item);
         if (Sounds.Contains(item))
             throw new ControlException(ControlErrorCodes.Unavailable, $"Не удалось удалить «{item.Name}».");
@@ -275,15 +275,16 @@ public sealed partial class MainViewModel : IXoardControl
     private VolumeInfo Volumes() => new(Math.Round(HeadphonesLevel), Math.Round(CableLevel), Math.Round(MicLevel), MicMuted);
 
     private static SoundInfo ToInfo(SoundItem s) => new(
-        s.File.FileName,
+        s.File.Key,
         s.Name,
         Math.Round(s.Handle?.Duration.TotalSeconds ?? 0, 1),
         s.HasHotkey ? s.HotkeyText : null,
         s.IsPlaying,
         s.Handle is not null,
-        s.Error);
+        s.Error,
+        s.File.Group);
 
-    /// <summary>Звук по id (имени файла) или имени: точное совпадение, иначе единственное по части имени.</summary>
+    /// <summary>Звук по id («Бум.wav» или «Мемы\Бум.wav») или имени: точное совпадение, иначе единственное по части имени.</summary>
     private SoundItem FindSound(PlaySoundArgs args)
     {
         if (!string.IsNullOrWhiteSpace(args.Id))
@@ -297,7 +298,7 @@ public sealed partial class MainViewModel : IXoardControl
             throw new ControlException(ControlErrorCodes.BadRequest, "Укажите name или id звука.");
 
         var exact = Sounds.Where(s => string.Equals(s.Name, query, StringComparison.OrdinalIgnoreCase)
-                                      || string.Equals(s.File.FileName, query, StringComparison.OrdinalIgnoreCase)).ToList();
+                                      || string.Equals(s.File.Key, query, StringComparison.OrdinalIgnoreCase)).ToList();
         if (exact.Count == 1)
             return exact[0];
 

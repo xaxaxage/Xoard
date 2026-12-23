@@ -47,7 +47,20 @@ public sealed partial class StreamView : UserControl
             menu.ShowAt(button);
     }
 
-    private void OnDragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => Vm.OnReordered();
+    /// <summary>Тащат плитку: её можно бросить на вкладку группы.</summary>
+    private void OnDragItemsStarting(object sender, DragItemsStartingEventArgs e) => Vm.DraggedSound = e.Items.FirstOrDefault() as SoundItem;
+
+    private void OnDragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        Vm.DraggedSound = null;
+        Vm.OnReordered();
+    }
+
+    private void OnTileMenuOpening(object sender, object e)
+    {
+        if (sender is MenuFlyout menu)
+            GroupMenu.Fill(menu, Vm);
+    }
 
     private void ApplyAnimationSetting() =>
         SoundsList.ItemContainerTransitions = Motion.On(Vm)

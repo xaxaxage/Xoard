@@ -5,11 +5,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:Xoard.App.ViewModels"
     xmlns:controls="using:Xoard.App.Controls"
+    xmlns:views="using:Xoard.App.Views"
     FontFamily="{StaticResource XFontText}"
     Foreground="{StaticResource XInk}">
 
     <Grid>
-        <Grid Padding="32,16,32,0" RowDefinitions="Auto,Auto,*" RowSpacing="16">
+        <Grid Padding="32,16,32,0" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="16">
 
             <!-- ═══ Шапка: состояние, крупное название с шуткой, поиск, добавить, настройки ═══ -->
             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="12">
@@ -98,10 +99,13 @@
             </Border>
 
             <!-- ═══ Крупные плитки ═══ -->
-            <GridView Grid.Row="2" x:Name="SoundsGrid" ItemsSource="{x:Bind Vm.VisibleSounds}" Padding="0,0,0,110" Margin="0,0,-12,0"
+            <!-- ═══ Группы ═══ -->
+            <views:GroupTabsView Grid.Row="2" Vm="{x:Bind Vm}" />
+
+            <GridView Grid.Row="3" x:Name="SoundsGrid" ItemsSource="{x:Bind Vm.VisibleSounds}" Padding="0,0,0,110" Margin="0,0,-12,0"
                       SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnSoundClick"
                       CanDragItems="{x:Bind Vm.IsSearchEmpty, Mode=OneWay}" CanReorderItems="{x:Bind Vm.IsSearchEmpty, Mode=OneWay}"
-                      AllowDrop="True" DragItemsCompleted="OnDragItemsCompleted" SizeChanged="OnGridSizeChanged">
+                      AllowDrop="True" DragItemsStarting="OnDragItemsStarting" DragItemsCompleted="OnDragItemsCompleted" SizeChanged="OnGridSizeChanged">
                 <GridView.Resources>
                     <SolidColorBrush x:Key="GridViewItemBackgroundPointerOver" Color="Transparent" />
                     <SolidColorBrush x:Key="GridViewItemBackgroundPressed" Color="Transparent" />
@@ -130,7 +134,7 @@
                               BorderThickness="{Binding CardBorder, Source={StaticResource Shape}}" CornerRadius="{Binding Card, Source={StaticResource Shape}}"
                               ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
                             <Grid.ContextFlyout>
-                                <MenuFlyout>
+                                <MenuFlyout Opening="OnTileMenuOpening">
                                     <MenuFlyoutItem Text="Играть" Command="{x:Bind PlayCommand}">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE768;" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
@@ -150,6 +154,9 @@
                                     <MenuFlyoutItem Text="Дублировать" Command="{x:Bind DuplicateCommand}">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
+                                    <MenuFlyoutSubItem Text="В группу" Tag="groups">
+                                        <MenuFlyoutSubItem.Icon><FontIcon Glyph="&#xE8B7;" /></MenuFlyoutSubItem.Icon>
+                                    </MenuFlyoutSubItem>
                                     <MenuFlyoutItem Text="Показать в папке" Command="{x:Bind ShowInFolderCommand}">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE838;" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
@@ -185,12 +192,14 @@
                 </GridView.ItemTemplate>
             </GridView>
 
-            <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" Visibility="{x:Bind Vm.HasNoSounds, Mode=OneWay}">
+            <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" Visibility="{x:Bind Vm.HasNoSounds, Mode=OneWay}">
                 <TextBlock Text="Добавьте первые звуки" Style="{StaticResource XTitle}" HorizontalAlignment="Center" />
                 <TextBlock Text="Перетащите mp3 или wav в окно — или нажмите «+». Можно и сохранить повтор сверху." Style="{StaticResource XSub}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="360" />
             </StackPanel>
-            <TextBlock Grid.Row="2" Text="Ничего не найдено" Style="{StaticResource XSub}" HorizontalAlignment="Center" VerticalAlignment="Center"
+            <TextBlock Grid.Row="3" Text="Ничего не найдено" Style="{StaticResource XSub}" HorizontalAlignment="Center" VerticalAlignment="Center"
                        Visibility="{x:Bind Vm.HasNoMatches, Mode=OneWay}" />
+            <TextBlock Grid.Row="3" Text="{x:Bind Vm.EmptyGroupText, Mode=OneWay}" Style="{StaticResource XSub}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextAlignment="Center" TextWrapping="Wrap" MaxWidth="360" Visibility="{x:Bind Vm.IsGroupEmpty, Mode=OneWay}" />
         </Grid>
 
         <!-- ═══ Плавающая панель снизу: стоп, громкость, режим; круглая кнопка записи ═══ -->

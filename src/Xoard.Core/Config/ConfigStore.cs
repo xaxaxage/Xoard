@@ -58,6 +58,9 @@ public sealed record AppConfig
     /// <summary>Раскладка главного окна: pult, dock или stream.</summary>
     public string Layout { get; init; } = "pult";
 
+    /// <summary>Открытая вкладка звуков: null — «Все», "" — «Без группы», иначе имя группы (подпапки).</summary>
+    public string? SoundGroup { get; init; }
+
     /// <summary>Сама проверять, не вышла ли новая версия (скачивается и ставится только по кнопке).</summary>
     public bool CheckForUpdates { get; init; } = true;
 

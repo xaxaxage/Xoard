@@ -62,6 +62,17 @@ on first start, see `src/Xoard.Core/Shell/LegacyMigration.cs`).
 - **Clips go through an editor.** Recording and «Сохранить» (replay) from the window open `ClipEditor` with the
   clip in memory: «Сохранить выделенное», «Сохранить целиком», «Выбросить», «Сбросить выделение». No file until the
   user saves. Hotkeys (in a game) and MCP still save straight to a file. Trim uses the same editor.
+- **Groups of sounds (Dec 2026, 60+ sounds).** Tabs above the sounds in all three layouts (`Views/GroupTabsView`):
+  «Все», the groups, «Без группы». **A group is a subfolder** of the sounds folder, one level (the user picked this
+  over keeping groups in settings, so files can also be sorted in Explorer + «Обновить»). `SoundFile.Key` =
+  `Мемы\Бум.wav` (just the file name without a group) is the key for order, hotkeys and MCP ids. «Обновить» treats a
+  file with the same name in another group as moved: same tile, same hotkey. Search looks in all groups; sounds
+  added and clips saved from the window go to the open group, hotkey/MCP saves go to «Без группы».
+- **The UI thread must never pump messages while waiting (Dec 2026, crashes of 1.4.0–1.4.4).** A contended `lock` on
+  an STA thread makes .NET dispatch window messages; inside a WinUI frame that brings mouse input into XAML and it
+  fail-fasts (`CXcpDispatcher::CheckReentrancy`, 0xC000027B / 0x8000FFFF, nothing in `crash.log`). The per-frame live
+  strips take the recording lock, hence a crash every few hours. `NonPumpingSynchronizationContext`, set in
+  `Program.Main`, stops it for every managed wait: keep it. Crash dumps are in `%LOCALAPPDATA%\CrashDumps`.
 - **Sounds folder can be reassigned** in settings (move the files or just switch). `AppConfig.SoundsFolder`, null
   means the default `Документы\Xoard\Sounds`.
 - **Push-to-talk** is postponed (the user said to skip it for now).

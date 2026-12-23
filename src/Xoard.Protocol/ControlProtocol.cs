@@ -114,8 +114,8 @@ public sealed record PlaySoundArgs(string? Name = null, string? Id = null, bool 
 /// <summary>Аргументы set_volume: target = headphones | cable | mic, percent = 0..200 (100 — без усиления).</summary>
 public sealed record SetVolumeArgs(string Target, double Percent);
 
-/// <summary>Звук.</summary>
-public sealed record SoundInfo(string Id, string Name, double DurationSeconds, string? Hotkey, bool IsPlaying, bool Loaded, string? Error);
+/// <summary>Звук; Group — группа (подпапка папки звуков) или null.</summary>
+public sealed record SoundInfo(string Id, string Name, double DurationSeconds, string? Hotkey, bool IsPlaying, bool Loaded, string? Error, string? Group = null);
 
 /// <summary>Результат list_sounds.</summary>
 public sealed record SoundList(IReadOnlyList<SoundInfo> Sounds);

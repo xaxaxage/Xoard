@@ -56,7 +56,7 @@ public sealed partial class MainViewModel
 
         // Снять клавиши звуков старой папки, загрузить новую
         foreach (var item in Sounds)
-            hotkeys?.Unregister(SoundHotkeyPrefix + item.File.FileName);
+            hotkeys?.Unregister(SoundHotkeyPrefix + item.File.Key);
         Sounds.Clear();
         VisibleSounds.Clear();
         byFile.Clear();
@@ -70,10 +70,11 @@ public sealed partial class MainViewModel
         {
             var item = new SoundItem(this, file);
             Sounds.Add(item);
-            byFile[file.FileName] = item;
+            byFile[file.Key] = item;
         }
 
         RegisterSoundHotkeys();
+        RebuildGroups();
         RefreshVisible();
         foreach (var item in Sounds.ToList())
             _ = LoadAsync(item);
@@ -86,29 +87,49 @@ public sealed partial class MainViewModel
         return null;
     }
 
-    /// <summary>Перенести файлы звуков; одноимённые в новой папке и занятые файлы остаются на месте.</summary>
+    /// <summary>
+    /// Перенести файлы звуков вместе с группами (подпапками); одноимённые в новой папке и занятые файлы
+    /// остаются на месте. Опустевшие папки групп в старом месте убираются.
+    /// </summary>
     private static (int Moved, int Kept) MoveSounds(string from, string to)
     {
         int moved = 0, kept = 0;
         if (!Directory.Exists(from))
             return (0, 0);
-        foreach (var file in Directory.EnumerateFiles(from).Where(SoundLibrary.IsSupported).ToList())
+        var source = new SoundLibrary(from, new WindowsRecycleBin());
+        foreach (var group in source.Groups().Cast<string?>().Prepend(null).ToList())
         {
-            var target = Path.Combine(to, Path.GetFileName(file));
-            if (File.Exists(target))
-            {
-                kept++;
-                continue;
-            }
-
+            var fromDir = source.FolderOf(group);
+            var toDir = group is null ? to : Path.Combine(to, group);
             try
             {
-                File.Move(file, target);
-                moved++;
+                Directory.CreateDirectory(toDir);
+                foreach (var file in Directory.EnumerateFiles(fromDir).Where(SoundLibrary.IsSupported).ToList())
+                {
+                    var target = Path.Combine(toDir, Path.GetFileName(file));
+                    if (File.Exists(target))
+                    {
+                        kept++;
+                        continue;
+                    }
+
+                    try
+                    {
+                        File.Move(file, target);
+                        moved++;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        kept++;
+                    }
+                }
+
+                if (group is not null && !Directory.EnumerateFileSystemEntries(fromDir).Any())
+                    Directory.Delete(fromDir);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                kept++;
+                // Группу не удалось открыть или создать — её звуки остаются в старой папке
             }
         }
 
@@ -119,6 +140,7 @@ public sealed partial class MainViewModel
     /// Кнопка «Обновить»: перечитать папку звуков — новые файлы появляются плитками, плитки файлов,
     /// которых больше нет, убираются. Порядок, клавиши и то, что сейчас играет, остаются как были;
     /// клавиша пропавшего файла снимается, но назначение помнится — вернётся файл, вернётся и клавиша.
+    /// Файл, переложенный в проводнике в другую группу (подпапку), остаётся той же плиткой с той же клавишей.
     /// </summary>
     [RelayCommand]
     private void RescanSounds()
@@ -134,8 +156,22 @@ public sealed partial class MainViewModel
             return;
         }
 
-        var present = files.Select(f => f.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var gone = Sounds.Where(s => !present.Contains(s.File.FileName)).ToList();
+        var present = files.Select(f => f.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var gone = Sounds.Where(s => !present.Contains(s.File.Key)).ToList();
+        var fresh = files.Where(f => !byFile.ContainsKey(f.Key)).ToList();
+
+        var relocated = 0;
+        foreach (var item in gone.ToList())
+        {
+            var same = fresh.Where(f => string.Equals(f.FileName, item.File.FileName, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (same.Count != 1 || File.Exists(item.File.Path))
+                continue;
+            ApplyMove(item, item.File.Key, same[0]);
+            gone.Remove(item);
+            fresh.Remove(same[0]);
+            relocated++;
+        }
+
         foreach (var item in gone)
         {
             if (item.Handle is not null)
@@ -144,31 +180,32 @@ public sealed partial class MainViewModel
                 byKey.Remove(item.Handle.Key);
             }
 
-            byFile.TryRemove(item.File.FileName, out _);
-            hotkeys?.Unregister(SoundHotkeyPrefix + item.File.FileName);
+            byFile.TryRemove(item.File.Key, out _);
+            hotkeys?.Unregister(SoundHotkeyPrefix + item.File.Key);
             Sounds.Remove(item);
             VisibleSounds.Remove(item);
         }
 
         var added = new List<SoundItem>();
-        foreach (var file in files.Where(f => !byFile.ContainsKey(f.FileName)))
+        foreach (var file in fresh)
         {
             var item = new SoundItem(this, file);
             Sounds.Add(item);
-            byFile[file.FileName] = item;
+            byFile[file.Key] = item;
             added.Add(item);
             _ = LoadAsync(item);
-            if (hotkeys is not null && config.SoundHotkeys.TryGetValue(file.FileName, out var text)
+            if (hotkeys is not null && config.SoundHotkeys.TryGetValue(file.Key, out var text)
                 && Xoard.Core.Hotkeys.HotkeyGesture.TryParse(text, out var gesture))
             {
                 item.HotkeyText = gesture.ToString();
-                hotkeys.Register(SoundHotkeyPrefix + file.FileName, gesture);
+                hotkeys.Register(SoundHotkeyPrefix + file.Key, gesture);
             }
         }
 
+        var groupsBefore = GroupNames;
+        RebuildGroups();
         RefreshVisible();
-        OnSoundsChanged();
-        if (added.Count > 0 || gone.Count > 0)
+        if (added.Count > 0 || gone.Count > 0 || relocated > 0)
             SaveOrder();
 
         var parts = new List<string>();
@@ -176,6 +213,11 @@ public sealed partial class MainViewModel
             parts.Add($"появился «{added[0].Name}»");
         else if (added.Count > 1)
             parts.Add($"новых звуков: {added.Count}");
+        if (relocated > 0)
+            parts.Add($"переложено в другие группы: {relocated}");
+        var newGroups = GroupNames.Except(groupsBefore, StringComparer.OrdinalIgnoreCase).ToList();
+        if (newGroups.Count > 0)
+            parts.Add(newGroups.Count == 1 ? $"новая группа «{newGroups[0]}»" : $"новых групп: {newGroups.Count}");
         if (gone.Count == 1)
             parts.Add($"убран «{gone[0].Name}» — файла больше нет");
         else if (gone.Count > 1)

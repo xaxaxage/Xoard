@@ -243,7 +243,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool HasNoSounds => Sounds.Count == 0;
 
-    public bool HasNoMatches => Sounds.Count > 0 && VisibleSounds.Count == 0;
+    public bool HasNoMatches => !IsSearchEmpty && Sounds.Count > 0 && VisibleSounds.Count == 0;
 
     public string ModeText => ModeIndex == 1 ? "Перезапуск" : "Наложение";
 
@@ -268,9 +268,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             var item = new SoundItem(this, file);
             Sounds.Add(item);
-            byFile[file.FileName] = item;
+            byFile[file.Key] = item;
         }
 
+        selectedGroup = config.SoundGroup;
+        RebuildGroups();
         RefreshVisible();
         StartHotkeys();
         _ = InitRecordingAsync();
@@ -453,7 +455,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         HotkeyKind.StopAll => config.StopAllHotkey,
         HotkeyKind.Record => config.RecordHotkey,
         HotkeyKind.Replay => config.ReplayHotkey,
-        _ => config.SoundHotkeys.GetValueOrDefault(target.Sound!.File.FileName),
+        _ => config.SoundHotkeys.GetValueOrDefault(target.Sound!.File.Key),
     };
 
     /// <summary>
@@ -511,9 +513,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 var item = target.Sound!;
                 var map = new Dictionary<string, string>(config.SoundHotkeys, StringComparer.OrdinalIgnoreCase);
                 if (gestureText is null)
-                    map.Remove(item.File.FileName);
+                    map.Remove(item.File.Key);
                 else
-                    map[item.File.FileName] = gestureText;
+                    map[item.File.Key] = gestureText;
                 config = config with { SoundHotkeys = map };
                 item.HotkeyText = gestureText ?? "";
                 break;
@@ -554,10 +556,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 return null;
             if (item.Handle is not null)
                 byKey.Remove(item.Handle.Key);
-            var oldFile = item.File.FileName;
+            var oldFile = item.File.Key;
             byFile.TryRemove(oldFile, out _);
-            byFile[renamed.FileName] = item;
-            MoveHotkey(oldFile, renamed.FileName);
+            byFile[renamed.Key] = item;
+            MoveHotkey(oldFile, renamed.Key);
             item.File = renamed;
             item.Name = renamed.Name;
             item.Handle = null;
@@ -581,8 +583,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             library.Delete(item.File);
             if (item.Handle is not null)
                 byKey.Remove(item.Handle.Key);
-            byFile.TryRemove(item.File.FileName, out _);
-            MoveHotkey(item.File.FileName, null);
+            byFile.TryRemove(item.File.Key, out _);
+            MoveHotkey(item.File.Key, null);
             Sounds.Remove(item);
             VisibleSounds.Remove(item);
             OnSoundsChanged();
@@ -604,7 +606,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             var copy = new SoundItem(this, file);
             var index = Sounds.IndexOf(item);
             Sounds.Insert(index < 0 ? Sounds.Count : index + 1, copy);
-            byFile[file.FileName] = copy;
+            byFile[file.Key] = copy;
             _ = LoadAsync(copy);
 
             // Имя копии начинается с имени оригинала, поэтому при поиске она видна там же, где он
@@ -631,17 +633,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public void ShowInFolder(SoundItem item) =>
         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.File.Path}\"") { UseShellExecute = true });
 
-    /// <summary>Добавить файлы (из выбора или перетаскивания).</summary>
+    /// <summary>Добавить файлы (из выбора или перетаскивания) — в открытую группу, если открыта группа.</summary>
     public void Import(IReadOnlyList<string> paths)
     {
-        var (added, skipped) = library.Import(paths);
+        var group = TargetGroup;
+        var (added, skipped) = library.Import(paths, group);
         foreach (var file in added)
         {
             if (Sounds.Any(s => string.Equals(s.File.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
                 continue;
             var item = new SoundItem(this, file);
             Sounds.Add(item);
-            byFile[file.FileName] = item;
+            byFile[file.Key] = item;
             _ = LoadAsync(item);
         }
 
@@ -655,18 +658,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
         else if (added.Count > 0)
         {
-            ShowToast(added.Count == 1 ? $"Добавлен «{added[0].Name}»." : $"Добавлено звуков: {added.Count}.", InfoBarSeverity.Success);
+            var where = group is null ? "" : $" в группу «{group}»";
+            ShowToast(added.Count == 1 ? $"Добавлен «{added[0].Name}»{where}." : $"Добавлено звуков{where}: {added.Count}.", InfoBarSeverity.Success);
         }
+
+        RebuildGroups();
     }
 
-    /// <summary>Сетка переставила элементы — запомнить новый порядок.</summary>
+    /// <summary>
+    /// Сетка переставила плитки — запомнить новый порядок. На вкладке группы видна только часть звуков:
+    /// они встают на свои же места общего списка в новом порядке, остальные не двигаются.
+    /// </summary>
     public void OnReordered()
     {
         if (!IsSearchEmpty)
             return;
-        Sounds.Clear();
-        foreach (var item in VisibleSounds)
-            Sounds.Add(item);
+        var visible = VisibleSounds.ToList();
+        var shown = visible.ToHashSet();
+        var slots = Enumerable.Range(0, Sounds.Count).Where(i => shown.Contains(Sounds[i])).ToList();
+        if (slots.Count != visible.Count)
+            return;
+        for (var k = 0; k < slots.Count; k++)
+        {
+            if (!ReferenceEquals(Sounds[slots[k]], visible[k]))
+                Sounds[slots[k]] = visible[k];
+        }
+
         SaveOrder();
     }
 
@@ -698,21 +715,53 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private SoundItem? Find(string key) => byKey.GetValueOrDefault(key);
 
+    /// <summary>Плитки на экране: поиск — по всем группам, без поиска — открытая вкладка.</summary>
     private void RefreshVisible()
     {
         var query = SearchText.Trim();
         var visible = string.IsNullOrEmpty(query)
-            ? Sounds.ToList()
+            ? Sounds.Where(InSelectedGroup).ToList()
             : Sounds.Where(s => s.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToList();
 
-        if (!visible.SequenceEqual(VisibleSounds))
+        SyncVisible(visible);
+        OnSoundsChanged();
+    }
+
+    /// <summary>
+    /// Небольшие изменения (звук ушёл в другую группу, появился новый) — точечно, чтобы сетка не
+    /// перерисовывалась целиком; смена вкладки или поиска — одним махом.
+    /// </summary>
+    private void SyncVisible(List<SoundItem> visible)
+    {
+        if (visible.SequenceEqual(VisibleSounds))
+            return;
+        var wanted = visible.ToHashSet();
+        var present = VisibleSounds.ToHashSet();
+        var changes = VisibleSounds.Count(s => !wanted.Contains(s)) + visible.Count(s => !present.Contains(s));
+        if (changes > 6)
         {
             VisibleSounds.Clear();
             foreach (var item in visible)
                 VisibleSounds.Add(item);
+            return;
         }
 
-        OnSoundsChanged();
+        for (var i = VisibleSounds.Count - 1; i >= 0; i--)
+        {
+            if (!wanted.Contains(VisibleSounds[i]))
+                VisibleSounds.RemoveAt(i);
+        }
+
+        for (var i = 0; i < visible.Count; i++)
+        {
+            if (i < VisibleSounds.Count && ReferenceEquals(VisibleSounds[i], visible[i]))
+                continue;
+            var at = VisibleSounds.IndexOf(visible[i]);
+            if (at >= 0)
+                VisibleSounds.Move(at, i);
+            else
+                VisibleSounds.Insert(i, visible[i]);
+        }
     }
 
     private void OnSoundsChanged()
@@ -720,6 +769,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(HasNoSounds));
         OnPropertyChanged(nameof(HasNoMatches));
         OnPropertyChanged(nameof(SoundsCountText));
+        UpdateGroupTabs();
     }
 
     partial void OnSearchTextChanged(string value)
@@ -1007,7 +1057,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void SaveOrder()
     {
-        config = config with { SoundOrder = Sounds.Select(s => s.File.FileName).ToList() };
+        config = config with { SoundOrder = Sounds.Select(s => s.File.Key).ToList() };
         ScheduleSave();
     }
 

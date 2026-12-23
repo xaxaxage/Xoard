@@ -41,6 +41,8 @@ public sealed partial class MainWindow : Window
         shown = !startHidden;
         Vm = new MainViewModel(DispatcherQueue);
         Vm.RenameRequested += item => _ = RenameAsync(item);
+        Vm.NamePromptRequested += prompt => _ = AskNameAsync(prompt);
+        Vm.ConfirmRequested += prompt => _ = ConfirmAsync(prompt);
         Vm.HotkeyRequested += target => _ = AssignHotkeyAsync(target);
         Vm.ClipEditRequested += ShowClipEditor;
         Vm.SetupGuideRequested += () => _ = ShowSetupGuideAsync();
@@ -284,6 +286,50 @@ public sealed partial class MainWindow : Window
         };
         box.TextChanged += (_, _) => error.Text = "";
         await dialog.ShowAsync();
+    }
+
+    /// <summary>Имя (новая группа, переименование группы): ошибка остаётся в окне, пока имя не подойдёт.</summary>
+    private async Task AskNameAsync(NamePrompt prompt)
+    {
+        var box = new TextBox { Text = prompt.Initial, SelectionStart = 0, SelectionLength = prompt.Initial.Length, MinWidth = 320 };
+        var error = new TextBlock { Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"], TextWrapping = TextWrapping.Wrap };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Theme.ThemeManager.Current.ElementTheme,
+            Title = prompt.Title,
+            Content = new StackPanel { Spacing = 8, Children = { box, error } },
+            PrimaryButtonText = prompt.Action,
+            CloseButtonText = "Отмена",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            var message = prompt.Apply(box.Text);
+            if (message is not null)
+            {
+                error.Text = message;
+                args.Cancel = true;
+            }
+        };
+        box.TextChanged += (_, _) => error.Text = "";
+        await dialog.ShowAsync();
+    }
+
+    private async Task ConfirmAsync(ConfirmPrompt prompt)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Theme.ThemeManager.Current.ElementTheme,
+            Title = prompt.Title,
+            Content = new TextBlock { Text = prompt.Text, TextWrapping = TextWrapping.Wrap, MaxWidth = 400 },
+            PrimaryButtonText = prompt.Action,
+            CloseButtonText = "Отмена",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            prompt.Confirmed();
     }
 
     /// <summary>

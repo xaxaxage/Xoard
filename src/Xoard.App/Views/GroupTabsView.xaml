@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Xoard.App.Views.GroupTabsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Xoard.App.ViewModels"
+    xmlns:controls="using:Xoard.App.Controls">
+
+    <!-- ═══ Вкладки групп: «Все», группы (подпапки), «Без группы»; справа — «+ Группа» ═══ -->
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <ItemsControl ItemsSource="{x:Bind Vm.GroupTabs, Mode=OneWay}" AutomationProperties.Name="Группы звуков">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <controls:WrapPanel Spacing="6" LineSpacing="6" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:GroupTab">
+                    <RadioButton Style="{StaticResource XTab}" GroupName="SoundGroups" CornerRadius="{Binding Control, Source={StaticResource Shape}}"
+                                 IsChecked="{x:Bind IsSelected, Mode=OneWay}" Checked="OnTabChecked" Click="OnTabClick"
+                                 AllowDrop="{x:Bind AcceptsSounds}" DragOver="OnTabDragOver" DragLeave="OnTabDragLeave" Drop="OnTabDrop"
+                                 ContextRequested="OnTabContextRequested" AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Text="{x:Bind Title}" />
+                            <TextBlock Text="{x:Bind CountText, Mode=OneWay}" FontFamily="{StaticResource XFontMono}" FontSize="12" FontWeight="Normal"
+                                       Opacity="0.7" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Button Grid.Column="1" Style="{StaticResource XQuietButton}" Command="{x:Bind Vm.NewGroupCommand, Mode=OneWay}" Height="32" VerticalAlignment="Top"
+                CornerRadius="{Binding Control, Source={StaticResource Shape}}" AutomationProperties.Name="Новая группа"
+                ToolTipService.ToolTip="Новая группа — папка внутри папки звуков">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <FontIcon Glyph="&#xE710;" FontSize="12" />
+                <TextBlock Text="Группа" />
+            </StackPanel>
+        </Button>
+    </Grid>
+</UserControl>

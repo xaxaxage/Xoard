@@ -226,14 +226,13 @@ public sealed partial class MainViewModel
     /// <summary>Кнопка на полосе дорожки: последние секунды только этой дорожки — в редактор.</summary>
     private Task<SoundItem?> SaveTrackReplay(TrackKind track) => SaveReplayAsync(fromHotkey: false, track: track);
 
-    /// <summary>Файл уже в папке звуков — добавить плитку и загрузить.</summary>
+    /// <summary>Файл уже в папке звуков (или в её группе) — добавить плитку и загрузить.</summary>
     private SoundItem AddRecordedFile(string path)
     {
-        var (added, _) = library.Import([path]);
-        var file = added.Count > 0 ? added[0] : new SoundFile(path, Path.GetFileNameWithoutExtension(path));
+        var file = library.FileAt(path);
         var item = new SoundItem(this, file);
         Sounds.Add(item);
-        byFile[file.FileName] = item;
+        byFile[file.Key] = item;
         _ = LoadAsync(item);
         RefreshVisible();
         SaveOrder();
@@ -254,12 +253,16 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>Сохранить клип (весь или кусок [start, end)) новым звуком. Возвращает текст ошибки или null.</summary>
+    /// <summary>
+    /// Сохранить клип (весь или кусок [start, end)) новым звуком — в открытую группу, если открыта группа.
+    /// Возвращает текст ошибки или null.
+    /// </summary>
     public async Task<string?> SaveClipAsync(AudioClip clip, string name, double start, double end)
     {
         try
         {
-            var folder = library.Folder;
+            var folder = library.FolderOf(TargetGroup);
+            Directory.CreateDirectory(folder);
             var path = await Task.Run(() => clip.SaveAs(folder, name, start, end)).ConfigureAwait(true);
             var item = AddRecordedFile(path);
             ShowToast($"Сохранено: «{item.Name}».", InfoBarSeverity.Success);
@@ -299,7 +302,8 @@ public sealed partial class MainViewModel
     /// </summary>
     public async Task<string?> TrimAsync(SoundItem item, double start, double end)
     {
-        var temp = Path.Combine(library.Folder, $"~trim-{Guid.NewGuid():N}.tmp");
+        var folder = Path.GetDirectoryName(item.File.Path) ?? library.FolderOf(item.File.Group);
+        var temp = Path.Combine(folder, $"~trim-{Guid.NewGuid():N}.tmp");
         try
         {
             var source = item.File.Path;
@@ -324,18 +328,18 @@ public sealed partial class MainViewModel
             return ex.Message;
         }
 
-        var target = Path.Combine(library.Folder, item.Name + ".wav");
+        var target = Path.Combine(folder, item.Name + ".wav");
         for (var i = 2; File.Exists(target); i++)
-            target = Path.Combine(library.Folder, $"{item.Name} ({i}).wav");
+            target = Path.Combine(folder, $"{item.Name} ({i}).wav");
         File.Move(temp, target);
 
-        var oldFile = item.File.FileName;
-        var renamed = new SoundFile(target, Path.GetFileNameWithoutExtension(target));
+        var oldFile = item.File.Key;
+        var renamed = new SoundFile(target, Path.GetFileNameWithoutExtension(target), item.File.Group);
         if (item.Handle is not null)
             byKey.Remove(item.Handle.Key);
         byFile.TryRemove(oldFile, out _);
-        byFile[renamed.FileName] = item;
-        MoveHotkey(oldFile, renamed.FileName);
+        byFile[renamed.Key] = item;
+        MoveHotkey(oldFile, renamed.Key);
         item.File = renamed;
         item.Name = renamed.Name;
         item.Handle = null;
