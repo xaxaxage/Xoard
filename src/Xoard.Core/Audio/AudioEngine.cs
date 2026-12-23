@@ -520,7 +520,7 @@ public sealed class AudioEngine : IAudioEngine
     {
         micChoice = choice;
         micAccessDenied = false;
-        var gen = ++micGeneration;
+        var gen = Interlocked.Increment(ref micGeneration);
         try
         {
             micDevice = catalog!.TryGetDevice(choice.Device.Id) ?? throw new InvalidOperationException("микрофон не найден");
@@ -537,7 +537,12 @@ public sealed class AudioEngine : IAudioEngine
 
             var rec = builder.Build();
             mic.Attach(rec.WaveFormat, Settings.MicChannelMode, ppmHints.GetValueOrDefault(choice.Device.Id + "|" + plan?.Cable?.Device.Id), choice.Device.Id);
-            rec.DataAvailable += (buffer, flags, _, _) => mic.OnPacket(buffer, flags);
+            // Пакеты брошенного захвата (не остановился за 2 с) в голос не попадают: у него старое поколение
+            rec.DataAvailable += (buffer, flags, _, _) =>
+            {
+                if (Volatile.Read(ref micGeneration) == gen)
+                    mic.OnPacket(buffer, flags);
+            };
             rec.RecordingStopped += (_, e) => Post(() => OnMicStopped(gen, e.Exception));
             rec.StartRecording();
             recorder = rec;
@@ -561,6 +566,7 @@ public sealed class AudioEngine : IAudioEngine
 
     private void StopMic()
     {
+        Interlocked.Increment(ref micGeneration);
         var rec = recorder;
         var dev = micDevice;
         recorder = null;

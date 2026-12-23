@@ -498,6 +498,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Hide();
         tray.Dispose();
         await Vm.DisposeAsync();
+        RunLog.CleanExit();
         Close();
         Application.Current.Exit();
     }
@@ -515,6 +516,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Hide();
         tray.Dispose();
         await Vm.DisposeAsync();
+        RunLog.CleanExit();
         try
         {
             Vm.ApplyPendingUpdate();

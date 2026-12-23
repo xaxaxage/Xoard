@@ -77,6 +77,7 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
 
     private readonly SemaphoreSlim refreshGate = new(1, 1);
     private readonly Dictionary<int, AppCapture> captures = [];
+    private readonly HashSet<int> failureLogged = [];   // в журнал — одна запись о неудаче на процесс, а не каждые 2 с
     private bool disposed;
 
     /// <summary>Пакет петли программы: кто, байты (float 48 кГц стерео), флаги.</summary>
@@ -181,6 +182,7 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
             lock (captures)
                 captures[pid] = capture;
             recorder.StartRecording();
+            Xoard.Core.Diagnostics.Breadcrumbs.Write($"петля «{capture.Name}» ({pid}, {kind}): запущена");
             process = null;
             recorder = null;
         }
@@ -189,6 +191,8 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
             lock (captures)
                 captures.Remove(pid);
             LastError = $"Не удалось писать звук «{name}»: {ex.Message}";
+            if (failureLogged.Add(pid))
+                Xoard.Core.Diagnostics.Breadcrumbs.Write($"петля «{name}» ({pid}): не запустилась: {ex.Message}");
         }
         finally
         {
@@ -199,6 +203,7 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
 
     private async Task StopAsync(AppCapture capture)
     {
+        Xoard.Core.Diagnostics.Breadcrumbs.Write($"петля «{capture.Name}» ({capture.Pid}): остановка");
         lock (captures)
             captures.Remove(capture.Pid);
         await Task.Run(() =>

@@ -63,7 +63,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         config = store.Load();
         defaultSoundsFolder = soundsFolder;
         library = new SoundLibrary(config.SoundsFolder ?? soundsFolder, new WindowsRecycleBin());
-        engine = new AudioEngine(AudioEngineOptions.For(config.Audio.LatencyProfile));
+        engine = new AudioEngine(AudioEngineOptions.For(config.Audio.LatencyProfile), Xoard.Core.Diagnostics.Breadcrumbs.Write);
 
         engine.StatusChanged += (_, s) => dispatcher.TryEnqueue(() => ApplyStatus(s));
         engine.PlaybackStarted += (_, e) => dispatcher.TryEnqueue(() => Find(e.Sound.Key)?.OnStarted());

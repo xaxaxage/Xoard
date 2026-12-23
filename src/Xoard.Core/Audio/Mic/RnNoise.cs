@@ -17,8 +17,8 @@ internal interface IVoiceDenoiser
 }
 
 /// <summary>
-/// RNNoise 0.2 (Xiph, BSD-3) из rnnoise.dll рядом с программой; как собрана библиотека —
-/// в .github/workflows/rnnoise.yml. Кадр 480 отсчётов (10 мс), выход задержан на кадр.
+/// RNNoise 0.2 (Xiph, BSD-3) из rnnoise.dll рядом с программой; собирается
+/// скриптом Native/build-rnnoise.cmd (Zig). Кадр 480 отсчётов (10 мс), выход задержан на кадр.
 /// Один экземпляр — один поток вызовов (поток захвата микрофона).
 /// </summary>
 internal sealed partial class RnNoise : IVoiceDenoiser, IDisposable

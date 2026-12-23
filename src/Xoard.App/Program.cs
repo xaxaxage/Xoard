@@ -22,8 +22,9 @@ public static class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(p =>
         {
-            var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
-            SynchronizationContext.SetSynchronizationContext(context);
+            // Свой контекст: ожидание блокировки в потоке окна не должно раздавать сообщения (иначе WinUI падает)
+            SynchronizationContext.SetSynchronizationContext(new NonPumpingSynchronizationContext(
+                new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread())));
             _ = new App();
         });
     }

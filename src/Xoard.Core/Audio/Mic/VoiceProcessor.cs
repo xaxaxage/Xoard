@@ -70,6 +70,7 @@ internal sealed class VoiceProcessor
     public const float SpeechProbability = 0.85f;
 
     private const float Scale = 32768f;
+    private const float MaxInput = 4f * Scale;     // +12 dBFS: выше микрофон не даёт, дальше — мусор
     private const double SilencePower = 1e-7;   // −70 dBFS: тише — не речь, а остатки шума
 
     private readonly IVoiceDenoiser? denoiser;
@@ -157,7 +158,10 @@ internal sealed class VoiceProcessor
             for (var c = 0; c < channels; c++)
                 block[i + c] = y;
 
-            input[fill] = sum * toScale;
+            // В rnnoise.dll — только конечные числа разумного размера: NaN/бесконечность от сбойного
+            // драйвера ломают её состояние навсегда (до сброса)
+            var x = sum * toScale;
+            input[fill] = float.IsFinite(x) ? Math.Clamp(x, -MaxInput, MaxInput) : 0f;
             if (++fill == FrameSize)
             {
                 ProcessFrame();

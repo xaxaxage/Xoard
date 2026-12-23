@@ -11,7 +11,10 @@ namespace Xoard.Core.Audio.Mic;
 /// Передача голоса с микрофона в шину VB-CABLE с компенсацией дрейфа часов двух устройств.
 /// Поток захвата пишет в кольцо (<see cref="OnPacket"/>), поток рендера VB-CABLE забирает
 /// (<see cref="MixInto"/>) через ресемплер с коэффициентом от <see cref="DriftController"/>.
-/// Между потоками — только SPSC-кольцо и «штамп» последнего пакета под seqlock: без блокировок.
+/// Между потоками захвата и рендера — только SPSC-кольцо и «штамп» последнего пакета под seqlock: без блокировок.
+/// Подключение/отключение источника и обработка пакета взаимно исключены (<see cref="captureGate"/>):
+/// захват, который не остановился вовремя и был брошен, не может работать с подавителем шума
+/// (память rnnoise.dll) одновременно со сбросом под новый микрофон.
 /// Голос до кольца проходит <see cref="VoiceProcessor"/> (шум, выравнивание громкости), после
 /// громкости ползунка — свой ограничитель, чтобы громкий голос не хрипел и не давил звуки в шине.
 /// </summary>
@@ -39,6 +42,7 @@ internal sealed class MicPassthrough
     private readonly float[] ringScratch = new float[(MaxBlockFrames + 64) * AudioFormat.Channels];
     private readonly float[] outScratch = new float[MaxBlockFrames * AudioFormat.Channels];
     private readonly float[] silence = new float[MaxBlockFrames * AudioFormat.Channels];
+    private readonly Lock captureGate = new();
     private IVoiceTap? tap;
     private readonly long ticksPerSecond;
     private readonly Func<long> clock;
@@ -154,29 +158,41 @@ internal sealed class MicPassthrough
     /// </summary>
     public void Attach(WaveFormat captureFormat, MicChannelMode mode, double ppmHint = 0, string? deviceId = null)
     {
-        warmStartPpm = ppmHint;
-        voice.Reset(deviceId);
-        // Захват остановлен — счётчик записи стабилен; всё до него читатель выбросит
-        Volatile.Write(ref staleBefore, ring.FramesWritten);
-        Volatile.Write(ref converter, new CaptureConverter(captureFormat, mode));
-        RequestResync();
+        lock (captureGate)
+        {
+            warmStartPpm = ppmHint;
+            voice.Reset(deviceId);
+            // Захват остановлен — счётчик записи стабилен; всё до него читатель выбросит
+            Volatile.Write(ref staleBefore, ring.FramesWritten);
+            Volatile.Write(ref converter, new CaptureConverter(captureFormat, mode));
+            RequestResync();
+        }
     }
 
     /// <summary>Отключает источник (после остановки захвата).</summary>
     public void Detach()
     {
-        Volatile.Write(ref converter, null);
-        RequestResync();
+        lock (captureGate)
+        {
+            Volatile.Write(ref converter, null);
+            RequestResync();
+        }
     }
 
     /// <summary>Запросить пересинхронизацию (тихий перезапуск буфера).</summary>
     public void RequestResync() => Volatile.Write(ref resyncRequested, 1);
 
     /// <summary>Поток захвата: пакет от WASAPI.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void OnPacket(ReadOnlySpan<byte> data, AudioClientBufferFlags flags)
     {
         var now = clock();
+        lock (captureGate)
+            ProcessPacket(now, data, flags);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void ProcessPacket(long now, ReadOnlySpan<byte> data, AudioClientBufferFlags flags)
+    {
         var conv = Volatile.Read(ref converter);
         if (conv is null)
             return;

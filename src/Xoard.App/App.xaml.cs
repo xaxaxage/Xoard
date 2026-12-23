@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using System.Reflection;
 using Xoard.Core.Shell;
 
 namespace Xoard.App;
@@ -38,6 +39,14 @@ public partial class App : Application
             return;
         }
 
+        RunLog.Start();
+        Xoard.Core.Diagnostics.Breadcrumbs.Sink = RunLog.Write;
+
+        // Вылетел — Windows сама запустит снова, в трей (у тестовых копий с XOARD_DATA_DIR — нет: перезапуск
+        // не унаследует их папку и запустил бы настоящую)
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("XOARD_DATA_DIR")))
+            CrashRestart.Register();
+
         try
         {
             // Палитра и форма — до создания окна: на них ссылаются стили и элементы
@@ -74,14 +83,31 @@ public partial class App : Application
 /// <summary>Журнал сбоев: %LOCALAPPDATA%\Xoard\crash.log (или XOARD_DATA_DIR\crash.log).</summary>
 internal static class CrashLog
 {
-    public static string Path
+    /// <summary>Папка журналов: %LOCALAPPDATA%\Xoard (или XOARD_DATA_DIR).</summary>
+    public static string Folder
     {
         get
         {
             var dir = Environment.GetEnvironmentVariable("XOARD_DATA_DIR");
-            if (string.IsNullOrWhiteSpace(dir))
-                dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Xoard");
-            return System.IO.Path.Combine(dir, "crash.log");
+            return string.IsNullOrWhiteSpace(dir)
+                ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Xoard")
+                : dir;
+        }
+    }
+
+    public static string Path => System.IO.Path.Combine(Folder, "crash.log");
+
+    /// <summary>Записать заметку без исключения (например, «прошлый запуск оборвался» с хвостом журнала).</summary>
+    public static void Note(string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            File.AppendAllText(Path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {text}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Журнал не важнее приложения
         }
     }
 
@@ -98,6 +124,75 @@ internal static class CrashLog
         }
         catch (UnauthorizedAccessException)
         {
+        }
+    }
+}
+
+/// <summary>
+/// Журнал событий звука (events.log рядом с crash.log, не больше ~512 КБ, прошлый — events.old.log) и метка
+/// «программа работает»: если при запуске метка осталась от прошлого раза, тот запуск оборвался (вылет или
+/// выключение Windows) — в crash.log уходит заметка с последними строками журнала.
+/// </summary>
+internal static class RunLog
+{
+    private const long MaxBytes = 512 * 1024;
+    private const int TailLines = 40;
+    private static readonly Lock Gate = new();
+
+    private static string LogPath => System.IO.Path.Combine(CrashLog.Folder, "events.log");
+
+    private static string MarkerPath => System.IO.Path.Combine(CrashLog.Folder, "running.flag");
+
+    public static void Start()
+    {
+        try
+        {
+            Directory.CreateDirectory(CrashLog.Folder);
+            if (File.Exists(MarkerPath))
+            {
+                var tail = File.Exists(LogPath) ? File.ReadLines(LogPath).TakeLast(TailLines) : [];
+                CrashLog.Note("прошлый запуск оборвался без выхода (вылет или выключение Windows). Последние события:"
+                              + Environment.NewLine + string.Join(Environment.NewLine, tail));
+            }
+
+            File.WriteAllText(MarkerPath, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Журнал не важнее приложения
+        }
+
+        var version = typeof(App).Assembly.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?";
+        Write($"запуск Xoard {version.Split('+')[0]}, процесс {Environment.ProcessId}");
+    }
+
+    /// <summary>Обычный выход: метка снимается.</summary>
+    public static void CleanExit()
+    {
+        Write("выход");
+        try
+        {
+            File.Delete(MarkerPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    public static void Write(string message)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                var info = new FileInfo(LogPath);
+                if (info.Exists && info.Length > MaxBytes)
+                    File.Move(LogPath, System.IO.Path.Combine(CrashLog.Folder, "events.old.log"), overwrite: true);
+                File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}{Environment.NewLine}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 }
