@@ -52,6 +52,12 @@ public sealed record AudioEndpointInfo(
     /// <summary>Это 16-канальный вход VB-CABLE («CABLE In 16ch»).</summary>
     public bool IsVbCable16Ch => IsVbCable && VbCable.Is16Ch(FriendlyName);
 
+    /// <summary>Второй кабель для туннелей: 0 — Hi-Fi Cable, 1–4 — VB-CABLE A–D; null — другое устройство.</summary>
+    public int? SecondCableRank => IsVbCable ? null : SecondCable.Rank(FriendlyName, AdapterName);
+
+    /// <summary>Любой виртуальный кабель, через который говорит Xoard: ни наушниками, ни микрофоном ему быть нельзя.</summary>
+    public bool IsVirtualCable => IsVbCable || SecondCableRank is not null;
+
     /// <summary>Похоже ли устройство на петлевое или виртуальное (ревью M4).</summary>
     public LoopbackRisk LoopbackRisk => LoopbackDevices.Classify(FriendlyName, AdapterName);
 

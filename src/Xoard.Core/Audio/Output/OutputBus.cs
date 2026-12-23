@@ -22,7 +22,8 @@ internal sealed class OutputBus
     private readonly Action<BusId, int, Exception?> onStopped;
     private readonly float initialGain;
     private readonly int rampMs;
-    private readonly MicPassthrough? mic;
+    private readonly IBusSource? mic;
+    private readonly IBusSource? programs;
 
     private WasapiPlayer? player;
     private MMDevice? device;
@@ -34,12 +35,13 @@ internal sealed class OutputBus
     private int consecutiveFailures;
     private int state = (int)BusState.Detached;
 
-    public OutputBus(BusId id, float initialGain, int rampMs, MicPassthrough? mic, Action<BusId, int, Exception?> onStopped, Action<string> log)
+    public OutputBus(BusId id, float initialGain, int rampMs, IBusSource? mic, IBusSource? programs, Action<BusId, int, Exception?> onStopped, Action<string> log)
     {
         Id = id;
         this.initialGain = initialGain;
         this.rampMs = rampMs;
         this.mic = mic;
+        this.programs = programs;
         this.onStopped = onStopped;
         this.log = log;
         Renderer = CreateRenderer();
@@ -193,8 +195,8 @@ internal sealed class OutputBus
             var now = Stopwatch.GetTimestamp();
             lastFrames = Renderer.FramesRendered;
             lastProgressTicks = now;
-            // VB-CABLE: ~150 мс тишины после старта, чтобы «холодный» щелчок не попал в звук
-            Volatile.Write(ref acceptAfterTicks, now + (Id == BusId.Cable ? MsToTicks(150) : 0));
+            // Виртуальный кабель: ~150 мс тишины после старта, чтобы «холодный» щелчок не попал в звук
+            Volatile.Write(ref acceptAfterTicks, now + (Id != BusId.Headphones ? MsToTicks(150) : 0));
             Volatile.Write(ref state, (int)BusState.Running);
             log($"{Id}: поток запущен на «{Choice.Device.FriendlyName}», буфер {BufferMs} мс");
         }
@@ -237,7 +239,7 @@ internal sealed class OutputBus
 
     private BusRenderer CreateRenderer()
     {
-        var renderer = new BusRenderer(Id, initialGain, rampMs, mic);
+        var renderer = new BusRenderer(Id, initialGain, rampMs, mic, programs);
         renderer.Warmup();
         return renderer;
     }

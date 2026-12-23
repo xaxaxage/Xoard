@@ -65,6 +65,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         library = new SoundLibrary(config.SoundsFolder ?? soundsFolder, new WindowsRecycleBin());
         engine = new AudioEngine(AudioEngineOptions.For(config.Audio.LatencyProfile), Xoard.Core.Diagnostics.Breadcrumbs.Write);
 
+        tunnels = new Xoard.Core.Tunnels.TunnelService(engine);
+
         engine.StatusChanged += (_, s) => dispatcher.TryEnqueue(() => ApplyStatus(s));
         engine.PlaybackStarted += (_, e) => dispatcher.TryEnqueue(() => Find(e.Sound.Key)?.OnStarted());
         engine.PlaybackEnded += (_, e) => dispatcher.TryEnqueue(() => Find(e.Sound.Key)?.OnEnded());
@@ -101,6 +103,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         InitShell();
         InitLook();
         InitUpdates();
+        InitTunnels();
 
         if (store.LoadWarning is { } warning)
             ShowToast(warning, InfoBarSeverity.Warning);
@@ -282,6 +285,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             await engine.StartAsync(config.Audio).ConfigureAwait(true);
             engineRunning = true;
             ApplyStatus(engine.Status);
+            tunnels.Start();
         }
         catch (InvalidOperationException ex)
         {
@@ -963,11 +967,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         var defaultOut = s.Headphones.Reason is ChoiceReason.WindowsDefault or ChoiceReason.FallbackToWindowsDefault ? s.Headphones.DeviceName : null;
         var outputs = new List<DeviceOption> { new(null, $"Как в Windows{(defaultOut is null ? "" : $" — {defaultOut}")}") };
-        outputs.AddRange(s.Outputs.Where(d => !d.IsVbCable).Select(d => new DeviceOption(d.Id, d.FriendlyName)));
+        outputs.AddRange(s.Outputs.Where(d => !d.IsVirtualCable).Select(d => new DeviceOption(d.Id, d.FriendlyName)));
 
         var defaultIn = s.Mic.DeviceName is not null && config.Audio.MicDeviceId is null ? s.Mic.DeviceName : null;
         var inputs = new List<DeviceOption> { new(null, $"Как в Windows{(defaultIn is null ? "" : $" — {defaultIn}")}") };
-        inputs.AddRange(s.Inputs.Where(d => !d.IsVbCable).Select(d => new DeviceOption(d.Id,
+        inputs.AddRange(s.Inputs.Where(d => !d.IsVirtualCable).Select(d => new DeviceOption(d.Id,
             d.FriendlyName + (d.LoopbackRisk == LoopbackRisk.None ? "" : " (возвращает звук компьютера — эхо!)"))));
 
         AddMissing(outputs, config.Audio.HeadphonesDeviceId);
@@ -1089,6 +1093,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         saveTimer.Stop();
         SaveNow();
         hotkeys?.Dispose();
+        await tunnels.DisposeAsync().ConfigureAwait(false);
         await recorder.DisposeAsync().ConfigureAwait(false);
         if (controlServer is not null)
             await controlServer.DisposeAsync().ConfigureAwait(false);

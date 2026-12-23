@@ -40,6 +40,7 @@ public sealed partial class MainWindow : Window
         startedHidden = startHidden;
         shown = !startHidden;
         Vm = new MainViewModel(DispatcherQueue);
+        Vm.SetWindowShown(shown);
         Vm.RenameRequested += item => _ = RenameAsync(item);
         Vm.NamePromptRequested += prompt => _ = AskNameAsync(prompt);
         Vm.ConfirmRequested += prompt => _ = ConfirmAsync(prompt);
@@ -500,6 +501,7 @@ public sealed partial class MainWindow : Window
     {
         if (closing)
             return;
+        Vm.SetWindowShown(true);
         if (!shown)
         {
             shown = true;
@@ -526,6 +528,7 @@ public sealed partial class MainWindow : Window
         {
             RememberPlacement();
             sender.Hide();
+            Vm.SetWindowShown(false);
             if (Vm.TakeTrayHint())
                 tray.ShowBalloon("Xoard работает в трее", "Звуки и клавиши доступны. Открыть — клик по значку, выход — правой кнопкой → «Выход».");
             return;

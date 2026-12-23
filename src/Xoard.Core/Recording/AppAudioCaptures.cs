@@ -67,18 +67,35 @@ internal static class AppSelection
 }
 
 /// <summary>
-/// Отдельные петли захвата звука программ: Discord — на дорожку «Discord», остальные программы —
-/// на «Игра». Раз в пару секунд смотрит, у каких программ есть звуковые сессии, запускает петли для
-/// новых и закрывает петли завершившихся. Пакеты отдаёт в <see cref="DataAvailable"/> (поток захвата).
+/// Чьи деревья процессов захватывать: на вход — процессы со звуковыми сессиями (значение — сессия сейчас
+/// играет) и снимок процессов, на выход — pid и «Discord» это или другая программа.
+/// </summary>
+internal delegate Dictionary<int, TrackKind> CaptureChooser(IReadOnlyDictionary<int, bool> sessions, IReadOnlyDictionary<int, ProcessNode> processes);
+
+/// <summary>
+/// Отдельные петли захвата звука программ: по умолчанию Discord — на дорожку «Discord», остальные
+/// программы — на «Игра»; туннели выбирают программы сами (<see cref="CaptureChooser"/>). Раз в пару
+/// секунд смотрит, у каких программ есть звуковые сессии, запускает петли для новых и закрывает петли
+/// завершившихся. Пакеты отдаёт в <see cref="DataAvailable"/> (поток захвата).
 /// </summary>
 internal sealed partial class AppAudioCaptures : IAsyncDisposable
 {
     private const int MaxCaptures = 24;
 
+    private readonly CaptureChooser choose;
     private readonly SemaphoreSlim refreshGate = new(1, 1);
     private readonly Dictionary<int, AppCapture> captures = [];
     private readonly HashSet<int> failureLogged = [];   // в журнал — одна запись о неудаче на процесс, а не каждые 2 с
     private bool disposed;
+
+    public AppAudioCaptures(CaptureChooser? choose = null) =>
+        this.choose = choose ?? ((sessions, processes) => AppSelection.Choose(sessions.Keys, processes, Environment.ProcessId));
+
+    /// <summary>Петля вот-вот запустится (пакетов ещё не было).</summary>
+    public event Action<AppCapture>? Starting;
+
+    /// <summary>Петля остановлена (пакетов больше не будет).</summary>
+    public event Action<AppCapture>? Stopped;
 
     /// <summary>Пакет петли программы: кто, байты (float 48 кГц стерео), флаги.</summary>
     public event Action<AppCapture, ReadOnlySpan<byte>, AudioClientBufferFlags>? DataAvailable;
@@ -107,7 +124,7 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
             if (disposed)
                 return;
             var processes = ProcessTree.Snapshot();
-            var wanted = AppSelection.Choose(SessionPids(), processes, Environment.ProcessId);
+            var wanted = choose(Sessions(), processes);
 
             List<AppCapture> stale;
             lock (captures)
@@ -181,6 +198,7 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
             recorder.DataAvailable += (buffer, flags, _, _) => DataAvailable?.Invoke(capture, buffer, flags);
             lock (captures)
                 captures[pid] = capture;
+            Starting?.Invoke(capture);
             recorder.StartRecording();
             Xoard.Core.Diagnostics.Breadcrumbs.Write($"петля «{capture.Name}» ({pid}, {kind}): запущена");
             process = null;
@@ -188,8 +206,11 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or COMException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
+            AppCapture? broken;
             lock (captures)
-                captures.Remove(pid);
+                captures.Remove(pid, out broken);
+            if (broken is not null)
+                Stopped?.Invoke(broken);
             LastError = $"Не удалось писать звук «{name}»: {ex.Message}";
             if (failureLogged.Add(pid))
                 Xoard.Core.Diagnostics.Breadcrumbs.Write($"петля «{name}» ({pid}): не запустилась: {ex.Message}");
@@ -220,12 +241,13 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
             capture.Recorder.Dispose();
             capture.Process.Dispose();
         }).ConfigureAwait(false);
+        Stopped?.Invoke(capture);
     }
 
-    /// <summary>Процессы со звуковыми сессиями на всех включённых устройствах вывода.</summary>
-    private static HashSet<int> SessionPids()
+    /// <summary>Процессы со звуковыми сессиями на всех включённых устройствах вывода; true — сессия сейчас играет.</summary>
+    private static Dictionary<int, bool> Sessions()
     {
-        var result = new HashSet<int>();
+        var result = new Dictionary<int, bool>();
         using var enumerator = new MMDeviceEnumerator();
         foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
         {
@@ -237,8 +259,11 @@ internal sealed partial class AppAudioCaptures : IAsyncDisposable
                     for (var i = 0; i < sessions.Count; i++)
                     {
                         var session = sessions[i];
-                        if (session.State != AudioSessionState.AudioSessionStateExpired)
-                            result.Add((int)session.GetProcessID);
+                        var state = session.State;
+                        if (state == AudioSessionState.AudioSessionStateExpired)
+                            continue;
+                        var pid = (int)session.GetProcessID;
+                        result[pid] = result.GetValueOrDefault(pid) || state == AudioSessionState.AudioSessionStateActive;
                     }
                 }
                 catch (COMException)
@@ -267,6 +292,9 @@ internal sealed class AppCapture(int pid, TrackKind kind, string name, Process p
 
     /// <summary>Место пакетов на шкале времени (только поток захвата этой петли и под блокировкой службы).</summary>
     public SourcePlacer Placer { get; } = new();
+
+    /// <summary>Куда идёт звук этой петли, если она для туннеля (задаётся до первого пакета).</summary>
+    public Xoard.Core.Audio.Output.ProgramFeed? Feed { get; set; }
 
     public bool HasExited
     {

@@ -73,6 +73,12 @@ public sealed record AppConfig
     /// <summary>Окно «Как настроить Discord» уже открывалось при первом запуске.</summary>
     public bool SetupGuideShown { get; init; }
 
+    /// <summary>Туннели: громкость программ для друзей в Discord, 0..2. Сами туннели не запоминаются.</summary>
+    public float TunnelToDiscordLevel { get; init; } = 1f;
+
+    /// <summary>Туннели: громкость Discord для звонка и игры, 0..2.</summary>
+    public float TunnelToProgramsLevel { get; init; } = 1f;
+
     /// <summary>Последнее положение окна.</summary>
     public WindowPlacement? Window { get; init; }
 }

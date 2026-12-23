@@ -46,5 +46,8 @@ public static class SetupChecks
         issues.Any(i => i.Code == IssueCode.DefaultOutputIsVbCable)
             ? new(CheckState.Error, "Звук Windows по умолчанию идёт в CABLE Input: друзья услышат весь звук компьютера и себя же. " +
                                     "Параметры → Система → Звук → Вывод — выберите наушники или колонки.")
+            : issues.Any(i => i.Code == IssueCode.DefaultOutputIsSecondCable)
+            ? new(CheckState.Error, "Звук Windows по умолчанию идёт в Hi-Fi Cable: вы его не слышите, а в звонке и игре слышен весь компьютер. " +
+                                    "Параметры → Система → Звук → Вывод — выберите наушники или колонки.")
             : new(CheckState.Ok, "Звук Windows идёт в наушники, а не в кабель — эха не будет.");
 }

@@ -27,6 +27,12 @@ public enum IssueCode
     /// <summary>VB-CABLE — устройство вывода Windows по умолчанию (для любой роли).</summary>
     DefaultOutputIsVbCable,
 
+    /// <summary>Второй кабель (Hi-Fi Cable) — устройство вывода Windows по умолчанию.</summary>
+    DefaultOutputIsSecondCable,
+
+    /// <summary>Частоты входа и выхода второго кабеля различаются: он не пересчитывает звук сам.</summary>
+    SecondCableRatesDiffer,
+
     // --- Наушники ---
 
     /// <summary>Для наушников нет подходящего устройства.</summary>

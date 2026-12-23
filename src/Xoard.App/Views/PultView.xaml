@@ -297,6 +297,12 @@
                                     Value="{x:Bind Vm.MicLevel, Mode=TwoWay}" />
                         </StackPanel>
                     </Border>
+
+                    <!-- Туннели -->
+                    <Border Visibility="{x:Bind Vm.TunnelsSupported}" Padding="18,16" Background="{StaticResource XSurface}" BorderBrush="{StaticResource XLine}"
+                            BorderThickness="{Binding CardBorder, Source={StaticResource Shape}}" CornerRadius="{Binding Card, Source={StaticResource Shape}}">
+                        <views:TunnelsView Vm="{x:Bind Vm}" />
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

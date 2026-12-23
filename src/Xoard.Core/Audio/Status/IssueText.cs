@@ -45,14 +45,16 @@ public static class IssueText
         IssueCode.DeviceFormatNot48k => "Частота устройства не 48 кГц",
         IssueCode.DeviceRatesDiffer => "Частоты VB-CABLE различаются",
         IssueCode.DefaultOutputIsVbCable => "VB-CABLE — вывод по умолчанию",
+        IssueCode.DefaultOutputIsSecondCable => "Второй кабель — вывод по умолчанию",
+        IssueCode.SecondCableRatesDiffer => "Частоты второго кабеля различаются",
         IssueCode.HeadphonesUnavailable => "Нет наушников",
         IssueCode.HeadphonesPreferredMissing => "Выбранные наушники недоступны",
-        IssueCode.HeadphonesRejectedVbCable => "VB-CABLE нельзя выбрать как наушники",
+        IssueCode.HeadphonesRejectedVbCable => "Кабель нельзя выбрать как наушники",
         IssueCode.HeadphonesIsLoopbackDevice => "Наушники — виртуальное устройство",
         IssueCode.MicUnavailable => "Нет микрофона",
         IssueCode.MicPreferredMissing => "Выбранный микрофон недоступен",
-        IssueCode.MicRejectedVbCable => "VB-CABLE нельзя выбрать как микрофон",
-        IssueCode.MicDefaultIsVbCable => "Микрофон по умолчанию — VB-CABLE",
+        IssueCode.MicRejectedVbCable => "Кабель нельзя выбрать как микрофон",
+        IssueCode.MicDefaultIsVbCable => "Микрофон по умолчанию — виртуальный кабель",
         IssueCode.MicIsLoopbackDevice => "Микрофон — петлевое устройство",
         IssueCode.MicAccessDenied => "Нет доступа к микрофону",
         IssueCode.OutputStreamFailed => "Ошибка вывода звука",
@@ -127,6 +129,15 @@ public static class IssueText
             + "уйдёт друзьям в Discord, а вы его не услышите. Сделайте устройством по умолчанию наушники: "
             + $"Параметры → Система → Звук → «Вывод» (а в {SoundPanel} — ещё и «Устройство связи по умолчанию»).",
 
+        IssueCode.DefaultOutputIsSecondCable =>
+            $"Устройство вывода Windows по умолчанию — {Q(s, "Hi-Fi Cable Input")}: звук компьютера уходит в микрофон для игры и "
+            + "звонков, а вы его не слышите. Так бывает сразу после установки кабеля. Сделайте устройством по умолчанию наушники: "
+            + $"Параметры → Система → Звук → «Вывод» (а в {SoundPanel} — ещё и «Устройство связи по умолчанию»).",
+
+        IssueCode.SecondCableRatesDiffer =>
+            $"У входа и выхода кабеля {Q(s, "Hi-Fi Cable")} разные частоты, из-за этого звук в игре и звонках будет искажён. "
+            + $"Выставьте обоим «48000 Гц»: {SoundPanel} → устройство → «Свойства» → «Дополнительно».",
+
         IssueCode.HeadphonesUnavailable =>
             "Нет подходящего устройства для наушников: звуки услышат только друзья в Discord, а вы — нет. "
             + "Подключите наушники или выберите их в настройках.",
@@ -136,7 +147,7 @@ public static class IssueText
             + "Когда они появятся, звук вернётся на них автоматически.",
 
         IssueCode.HeadphonesRejectedVbCable =>
-            $"{Q(s, "Выбранное устройство")} — это VB-CABLE, его нельзя выбрать наушниками: звук ушёл бы в Discord, "
+            $"{Q(s, "Выбранное устройство")} — это виртуальный кабель, его нельзя выбрать наушниками: звук ушёл бы собеседникам, "
             + "а не вам. Выберите настоящие наушники или колонки.",
 
         IssueCode.HeadphonesIsLoopbackDevice =>
@@ -152,11 +163,11 @@ public static class IssueText
             + "Когда он появится, программа переключится на него автоматически.",
 
         IssueCode.MicRejectedVbCable =>
-            $"{Q(s, "Выбранное устройство")} — это VB-CABLE, его нельзя выбрать микрофоном: получилась бы петля и эхо. "
+            $"{Q(s, "Выбранное устройство")} — это виртуальный кабель, его нельзя выбрать микрофоном: получилась бы петля и эхо. "
             + "Выберите настоящий микрофон.",
 
         IssueCode.MicDefaultIsVbCable =>
-            $"Микрофон Windows по умолчанию — VB-CABLE{QParen(s)}, поэтому программа не берёт его как ваш микрофон "
+            $"Микрофон Windows по умолчанию — виртуальный кабель{QParen(s)}, поэтому программа не берёт его как ваш микрофон "
             + "(для Discord такой выбор нормален). Выберите настоящий микрофон в настройках программы.",
 
         IssueCode.MicIsLoopbackDevice =>

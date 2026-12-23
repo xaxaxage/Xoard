@@ -10,7 +10,7 @@
     Foreground="{StaticResource XInk}">
 
     <Grid>
-        <Grid MaxWidth="800" HorizontalAlignment="Stretch" Padding="24,16,24,0" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="14">
+        <Grid MaxWidth="800" HorizontalAlignment="Stretch" Padding="24,16,24,0" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="14">
 
             <!-- ═══ Шапка ═══ -->
             <Grid ColumnDefinitions="*,Auto">
@@ -86,8 +86,11 @@
                 </StackPanel>
             </Border>
 
+            <!-- ═══ Туннели ═══ -->
+            <views:TunnelsBar Grid.Row="2" Vm="{x:Bind Vm}" Visibility="{x:Bind Vm.TunnelsSupported}" />
+
             <!-- ═══ Звуки: заголовок, поиск ═══ -->
-            <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
+            <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
                 <TextBlock Text="Звуки" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" Text="{x:Bind Vm.SoundsCountText, Mode=OneWay}" Style="{StaticResource XSub}" VerticalAlignment="Center" />
                 <Grid Grid.Column="3" Width="220">
@@ -116,10 +119,10 @@
             </Grid>
 
             <!-- ═══ Группы ═══ -->
-            <views:GroupTabsView Grid.Row="3" Vm="{x:Bind Vm}" />
+            <views:GroupTabsView Grid.Row="4" Vm="{x:Bind Vm}" />
 
             <!-- ═══ Список звуков ═══ -->
-            <Border Grid.Row="4" Margin="0,0,0,96" Background="{StaticResource XSurface}" BorderBrush="{StaticResource XLine}"
+            <Border Grid.Row="5" Margin="0,0,0,96" Background="{StaticResource XSurface}" BorderBrush="{StaticResource XLine}"
                     BorderThickness="{Binding CardBorder, Source={StaticResource Shape}}" CornerRadius="{Binding Card, Source={StaticResource Shape}}">
                 <Grid>
                     <ListView x:Name="SoundsList" ItemsSource="{x:Bind Vm.VisibleSounds}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnSoundClick"

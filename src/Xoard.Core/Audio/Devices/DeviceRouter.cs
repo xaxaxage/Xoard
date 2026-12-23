@@ -23,18 +23,21 @@ public sealed record DeviceChoice(AudioEndpointInfo Device, ChoiceReason Reason)
 
 /// <summary>
 /// План маршрутизации: куда играть звуки (наушники, VB-CABLE), откуда брать голос, что слушает
-/// Discord (CABLE Output) и какие проблемы показать пользователю.
+/// Discord (CABLE Output) и какие проблемы показать пользователю. <paramref name="Tunnel"/> и
+/// <paramref name="TunnelCapture"/> — второй кабель для туннелей (null — не установлен, это не проблема).
 /// </summary>
 public sealed record RoutingPlan(
     DeviceChoice? Cable,
     DeviceChoice? Headphones,
     DeviceChoice? Mic,
     AudioEndpointInfo? CableCapture,
-    IReadOnlyList<EngineIssue> Issues);
+    IReadOnlyList<EngineIssue> Issues,
+    DeviceChoice? Tunnel = null,
+    AudioEndpointInfo? TunnelCapture = null);
 
 /// <summary>
 /// Правила выбора устройств (чистая функция от снимка и настроек).
-/// Главное правило против эха: VB-CABLE никогда не становится «наушниками» или «микрофоном»,
+/// Главное правило против эха: виртуальный кабель никогда не становится «наушниками» или «микрофоном»,
 /// а петлевые устройства не выбираются автоматически.
 /// </summary>
 public static class DeviceRouter
@@ -68,13 +71,27 @@ public static class DeviceRouter
                 $"{cableRender.SampleRate} Гц / {cableCapture.SampleRate} Гц"));
         }
 
-        // Устройство вывода Windows по умолчанию — VB-CABLE (для любой роли)
+        // Второй кабель для туннелей
+        var (tunnelRender, tunnelCapture) = SecondCable.Select(snapshot.Outputs, snapshot.Inputs);
+        if (tunnelRender is { HasFormat: true } && tunnelCapture is { HasFormat: true } && tunnelRender.SampleRate != tunnelCapture.SampleRate)
+        {
+            issues.Add(IssueText.Create(IssueCode.SecondCableRatesDiffer, tunnelRender.FriendlyName,
+                $"{tunnelRender.SampleRate} Гц / {tunnelCapture.SampleRate} Гц", tunnelRender.Id));
+        }
+
+        // Устройство вывода Windows по умолчанию — виртуальный кабель (для любой роли)
         var defaults = snapshot.Defaults;
         foreach (var id in new[] { defaults.RenderConsole, defaults.RenderMultimedia, defaults.RenderCommunications })
         {
             if (snapshot.FindOutput(id) is { IsVbCable: true } d)
             {
                 issues.Add(IssueText.Create(IssueCode.DefaultOutputIsVbCable, d.FriendlyName, deviceId: d.Id));
+                break;
+            }
+
+            if (snapshot.FindOutput(id) is { SecondCableRank: not null } second)
+            {
+                issues.Add(IssueText.Create(IssueCode.DefaultOutputIsSecondCable, second.FriendlyName, deviceId: second.Id));
                 break;
             }
         }
@@ -87,7 +104,9 @@ public static class DeviceRouter
             headphones,
             mic,
             cableCapture,
-            issues);
+            issues,
+            tunnelRender is null ? null : new DeviceChoice(tunnelRender, ChoiceReason.Auto),
+            tunnelCapture);
     }
 
     private static DeviceChoice? ResolveHeadphones(DeviceSnapshot s, AudioSettings settings, List<EngineIssue> issues)
@@ -102,7 +121,7 @@ public static class DeviceRouter
             {
                 issues.Add(IssueText.Create(IssueCode.HeadphonesPreferredMissing, s.FindAny(wanted)?.FriendlyName, deviceId: wanted));
             }
-            else if (device.IsVbCable)
+            else if (device.IsVirtualCable)
             {
                 issues.Add(IssueText.Create(IssueCode.HeadphonesRejectedVbCable, device.FriendlyName, deviceId: device.Id));
             }
@@ -117,7 +136,7 @@ public static class DeviceRouter
         if (choice is null)
         {
             var fallback = s.FindOutput(s.Defaults.RenderConsole) ?? s.FindOutput(s.Defaults.RenderMultimedia);
-            if (fallback is not null && !fallback.IsVbCable && fallback.LoopbackRisk == LoopbackRisk.None)
+            if (fallback is not null && !fallback.IsVirtualCable && fallback.LoopbackRisk == LoopbackRisk.None)
                 choice = new DeviceChoice(fallback, wanted is null ? ChoiceReason.WindowsDefault : ChoiceReason.FallbackToWindowsDefault);
             else
                 issues.Add(IssueText.Create(IssueCode.HeadphonesUnavailable, fallback?.FriendlyName));
@@ -139,7 +158,7 @@ public static class DeviceRouter
             {
                 issues.Add(IssueText.Create(IssueCode.MicPreferredMissing, s.FindAny(wanted)?.FriendlyName, deviceId: wanted));
             }
-            else if (device.IsVbCable)
+            else if (device.IsVirtualCable)
             {
                 issues.Add(IssueText.Create(IssueCode.MicRejectedVbCable, device.FriendlyName, deviceId: device.Id));
             }
@@ -159,7 +178,7 @@ public static class DeviceRouter
             return null;
         }
 
-        if (fallback.IsVbCable)
+        if (fallback.IsVirtualCable)
         {
             issues.Add(IssueText.Create(IssueCode.MicDefaultIsVbCable, fallback.FriendlyName, deviceId: fallback.Id));
             return null;

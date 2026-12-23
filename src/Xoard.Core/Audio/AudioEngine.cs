@@ -15,7 +15,7 @@ using Xoard.Core.Audio.Voices;
 namespace Xoard.Core.Audio;
 
 /// <summary>
-/// Звуковой движок: две шины вывода (наушники, VB-CABLE), передача голоса, голоса звуков.
+/// Звуковой движок: шины вывода (наушники, VB-CABLE, второй кабель для туннелей), передача голоса, голоса звуков.
 /// Вся работа с устройствами — на одном управляющем потоке (MTA); звуковые потоки — потоки
 /// WASAPI с MMCSS; события — на отдельном потоке уведомлений (ревью M6).
 /// </summary>
@@ -38,6 +38,8 @@ public sealed class AudioEngine : IAudioEngine
     private readonly MicPassthrough mic;
     private readonly OutputBus headphones;
     private readonly OutputBus cable;
+    private readonly OutputBus tunnel;
+    private readonly OutputBus[] buses;     // по BusId
 
     private Thread? controlThread;
     private Task? notifyTask;
@@ -67,6 +69,7 @@ public sealed class AudioEngine : IAudioEngine
     private long lastStatusTicks;
     private long lastListenersTicks;
     private IReadOnlyList<ListeningApp> listeners = [];
+    private IReadOnlyList<ListeningApp> tunnelListeners = [];
     private bool statusDirty = true;
     private bool cableActive;
     private long cableActiveUntil;
@@ -84,9 +87,17 @@ public sealed class AudioEngine : IAudioEngine
         this.log = log;
         cache = new SoundCache(baseOptions.CacheBudgetBytes);
         mic = new MicPassthrough(baseOptions.MicTargetFillMs, baseOptions.LevelRampMs);
-        headphones = new OutputBus(BusId.Headphones, 1f, baseOptions.LevelRampMs, null, OnBusStopped, Log);
-        cable = new OutputBus(BusId.Cable, 1f, baseOptions.LevelRampMs, mic, OnBusStopped, Log);
+        headphones = new OutputBus(BusId.Headphones, 1f, baseOptions.LevelRampMs, null, null, OnBusStopped, Log);
+        cable = new OutputBus(BusId.Cable, 1f, baseOptions.LevelRampMs, mic, ToDiscord, OnBusStopped, Log);
+        tunnel = new OutputBus(BusId.Tunnel, 1f, baseOptions.LevelRampMs, mic.Second, ToPrograms, OnBusStopped, Log);
+        buses = [headphones, cable, tunnel];
     }
+
+    /// <summary>Программы, которые слышат друзья в Discord (идут в VB-CABLE вместе с голосом).</summary>
+    internal ProgramFeeds ToDiscord { get; } = new();
+
+    /// <summary>Что, кроме голоса и звуков, слышат игра и звонки (идёт во второй кабель) — Discord.</summary>
+    internal ProgramFeeds ToPrograms { get; } = new();
 
     /// <inheritdoc />
     public event EventHandler<EngineStatus>? StatusChanged;
@@ -196,7 +207,14 @@ public sealed class AudioEngine : IAudioEngine
                     voice.Taps[(int)BusId.Cable] = tap;
             }
 
-            if (voice.Taps[0] is null && voice.Taps[1] is null)
+            if ((options.Outputs & OutputMask.Cable) != 0 && tunnel.AcceptsVoices)
+            {
+                var tap = new VoiceTap(voice);
+                if (tunnel.Renderer.Enqueue(tap))
+                    voice.Taps[(int)BusId.Tunnel] = tap;
+            }
+
+            if (voice.Taps.All(t => t is null))
                 return new PlayResult(PlayStatus.NoOutput, default);
 
             voices[voice.Id.Value] = voice;
@@ -298,6 +316,7 @@ public sealed class AudioEngine : IAudioEngine
     {
         headphones.Restart(catalog!);
         cable.Restart(catalog!);
+        tunnel.Restart(catalog!);
         StopMic();
         Reconfigure("пересборка потоков");
     });
@@ -428,6 +447,7 @@ public sealed class AudioEngine : IAudioEngine
         running = false;
         headphones.Shutdown(voicesLock);
         cable.Shutdown(voicesLock);
+        tunnel.Shutdown(voicesLock);
         PollVoices(Stopwatch.GetTimestamp());
         watcher?.Dispose();
         catalog?.Dispose();
@@ -447,6 +467,7 @@ public sealed class AudioEngine : IAudioEngine
     {
         headphones.Tick(catalog!, now);
         cable.Tick(catalog!, now);
+        tunnel.Tick(catalog!, now);
         CheckMic(now);
         PollVoices(now);
         UpdateActivity(now);
@@ -476,7 +497,8 @@ public sealed class AudioEngine : IAudioEngine
         var current = Settings;
         plan = DeviceRouter.Resolve(snapshot, current);
         Log($"маршрутизация ({reason}): кабель={plan.Cable?.Device.FriendlyName ?? "нет"}, " +
-            $"наушники={plan.Headphones?.Device.FriendlyName ?? "нет"}, микрофон={plan.Mic?.Device.FriendlyName ?? "нет"}");
+            $"наушники={plan.Headphones?.Device.FriendlyName ?? "нет"}, микрофон={plan.Mic?.Device.FriendlyName ?? "нет"}, " +
+            $"второй кабель={plan.Tunnel?.Device.FriendlyName ?? "нет"}");
 
         if (plan.Cable is null)
         {
@@ -487,6 +509,17 @@ public sealed class AudioEngine : IAudioEngine
         else
         {
             cable.Attach(catalog, plan.Cable, options.CableBufferMs);
+        }
+
+        mic.SecondEnabled = plan.Tunnel is not null;
+        if (plan.Tunnel is null)
+        {
+            if (tunnel.State != BusState.Detached)
+                tunnel.Detach(PlaybackEndReason.OutputLost, voicesLock);
+        }
+        else
+        {
+            tunnel.Attach(catalog, plan.Tunnel, options.CableBufferMs);
         }
 
         if (plan.Headphones is null)
@@ -651,7 +684,7 @@ public sealed class AudioEngine : IAudioEngine
                 for (var i = 0; i < voice.Taps.Length; i++)
                 {
                     var tap = voice.Taps[i];
-                    var bus = i == 0 ? headphones : cable;
+                    var bus = buses[i];
                     if (tap is { State: TapState.Pending } && bus.State != BusState.Running
                         && DateTimeOffset.Now - voice.CreatedAt > TimeSpan.FromSeconds(1))
                     {
@@ -720,15 +753,17 @@ public sealed class AudioEngine : IAudioEngine
         statusDirty = false;
         var current = Settings;
 
-        if (plan?.CableCapture is not null && catalog is not null && now - lastListenersTicks > ToTicks(TimeSpan.FromSeconds(2)))
+        if (catalog is not null && now - lastListenersTicks > ToTicks(TimeSpan.FromSeconds(2)))
         {
             lastListenersTicks = now;
-            listeners = catalog.ListeningApps(plan.CableCapture.Id);
+            listeners = plan?.CableCapture is { } main ? catalog.ListeningApps(main.Id) : [];
+            tunnelListeners = plan?.TunnelCapture is { } second ? catalog.ListeningApps(second.Id) : [];
         }
 
         var issues = new List<EngineIssue>(plan?.Issues ?? []);
         AddBusIssues(issues, headphones);
         AddBusIssues(issues, cable);
+        AddBusIssues(issues, tunnel);
         var (cableVolume, cableMuted) = cable.SessionVolume();
         if (cable.State == BusState.Running && (cableVolume < 0.999f || cableMuted))
             issues.Add(IssueText.Create(IssueCode.CableSessionAttenuated, cable.Choice?.Device.FriendlyName, $"{cableVolume:P0}{(cableMuted ? ", выкл." : "")}"));
@@ -746,9 +781,9 @@ public sealed class AudioEngine : IAudioEngine
                     v.Id,
                     v.Handle.Key,
                     v.Handle.Name,
-                    (v.Taps[1] ?? v.Taps[0])!.PositionFrames / (double)AudioFormat.SampleRate,
+                    (v.Taps[1] ?? v.Taps[0] ?? v.Taps[2])!.PositionFrames / (double)AudioFormat.SampleRate,
                     v.Sound.Duration.TotalSeconds,
-                    (v.Taps[0] is null ? 0 : OutputMask.Headphones) | (v.Taps[1] is null ? 0 : OutputMask.Cable)))
+                    (v.Taps[0] is null ? 0 : OutputMask.Headphones) | (v.Taps[1] is null && v.Taps[2] is null ? 0 : OutputMask.Cable)))
                 .ToList();
         }
 
@@ -786,7 +821,9 @@ public sealed class AudioEngine : IAudioEngine
             playing,
             snapshot.Outputs,
             snapshot.Inputs,
-            issues);
+            issues,
+            new SecondCableStatus(plan?.Tunnel is not null, plan?.Tunnel?.Device.FriendlyName, plan?.TunnelCapture?.FriendlyName, tunnelListeners),
+            BusSnapshot(tunnel, current.CableLevel));
 
         var previous = Status;
         Volatile.Write(ref status, next);
@@ -801,7 +838,9 @@ public sealed class AudioEngine : IAudioEngine
         && a.Mic.Capturing == b.Mic.Capturing && a.Mic.DeviceId == b.Mic.DeviceId && a.Mic.Muted == b.Mic.Muted
         && a.Playing.Count == b.Playing.Count
         && a.Issues.Count == b.Issues.Count
-        && a.VbCable.ListeningApps.Count == b.VbCable.ListeningApps.Count;
+        && a.VbCable.ListeningApps.Count == b.VbCable.ListeningApps.Count
+        && a.TunnelBus.State == b.TunnelBus.State && a.TunnelBus.DeviceId == b.TunnelBus.DeviceId
+        && a.Tunnel.ListeningApps.Count == b.Tunnel.ListeningApps.Count;
 
     private static BusStatus BusSnapshot(OutputBus bus, float level)
     {
@@ -844,6 +883,7 @@ public sealed class AudioEngine : IAudioEngine
         var s = Settings;
         headphones.Renderer.SetGain(VolumeCurve.ToGain(s.HeadphonesLevel));
         cable.Renderer.SetGain(VolumeCurve.ToGain(s.CableLevel));
+        tunnel.Renderer.SetGain(VolumeCurve.ToGain(s.CableLevel));
         mic.SetGain(VolumeCurve.ToGain(s.MicLevel), s.MicMuted);
         mic.SetVoiceProcessing(s.VoiceNoiseSuppression, s.VoiceAutoLevel, s.VoiceGate);
         statusDirty = true;
@@ -860,7 +900,7 @@ public sealed class AudioEngine : IAudioEngine
     }
 
     private void OnBusStopped(BusId id, int generation, Exception? error) =>
-        Post(() => (id == BusId.Cable ? cable : headphones).OnStreamStopped(generation, error));
+        Post(() => buses[(int)id].OnStreamStopped(generation, error));
 
     private void TuneProcess()
     {

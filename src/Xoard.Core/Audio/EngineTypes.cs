@@ -19,7 +19,7 @@ public enum OutputMask
     /// <summary>Только наушники (предпрослушивание).</summary>
     Headphones = 1,
 
-    /// <summary>Только VB-CABLE.</summary>
+    /// <summary>Только VB-CABLE (и второй кабель, если он установлен: там голос и звуки те же).</summary>
     Cable = 2,
 
     /// <summary>Наушники и VB-CABLE.</summary>
@@ -186,6 +186,12 @@ public sealed record PlayingVoiceInfo(VoiceId Id, string SoundKey, string Name, 
 /// <summary>VB-CABLE в статусе.</summary>
 public sealed record VbCableStatus(bool Installed, string? RenderName, string? CaptureName, IReadOnlyList<ListeningApp> ListeningApps);
 
+/// <summary>Второй кабель для туннелей в статусе: кто сейчас слушает его микрофон.</summary>
+public sealed record SecondCableStatus(bool Installed, string? RenderName, string? CaptureName, IReadOnlyList<ListeningApp> ListeningApps)
+{
+    internal static SecondCableStatus None { get; } = new(false, null, null, []);
+}
+
 /// <summary>Снимок состояния движка (неизменяемый; читать можно с любого потока).</summary>
 public sealed record EngineStatus(
     DateTimeOffset Timestamp,
@@ -198,7 +204,9 @@ public sealed record EngineStatus(
     IReadOnlyList<PlayingVoiceInfo> Playing,
     IReadOnlyList<AudioEndpointInfo> Outputs,
     IReadOnlyList<AudioEndpointInfo> Inputs,
-    IReadOnlyList<EngineIssue> Issues)
+    IReadOnlyList<EngineIssue> Issues,
+    SecondCableStatus Tunnel,
+    BusStatus TunnelBus)
 {
     internal static EngineStatus Initial { get; } = new(
         DateTimeOffset.MinValue,
@@ -211,7 +219,9 @@ public sealed record EngineStatus(
         [],
         [],
         [],
-        []);
+        [],
+        SecondCableStatus.None,
+        EmptyBus(BusId.Tunnel));
 
     internal static BusStatus EmptyBus(BusId id) =>
         new(id, BusState.Detached, null, null, null, 0, 0, 0, 0, 0, 0, int.MinValue, 1f, false, null);

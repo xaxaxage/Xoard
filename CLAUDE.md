@@ -9,7 +9,20 @@ on first start, see `src/Xoard.Core/Shell/LegacyMigration.cs`).
 - **Working style.** Stage by stage. After each stage: stop, show what was done and how to check it, wait for the
   user's OK before going on. Ask before big decisions (structure, new dependencies, architecture).
 - **UI language: Russian.** (Unlike the user's web apps, which are in English.)
-- **Virtual mic: only VB-CABLE.** No Voicemeeter, no own drivers, nothing installed system-wide.
+- **Virtual mic: only VB-CABLE**, plus one optional second cable for tunnels: the free **Hi-Fi Cable** (the user's
+  choice, Dec 2026; VB-CABLE A–D also work). No Voicemeeter, no own drivers, nothing installed by Xoard.
+- **Tunnels between programs (Dec 2026).** The user wanted Discord to talk to a game or a WhatsApp call.
+  `Core/Tunnels/TunnelService`: **Discord is in the middle**. Enabled programs (own process-loopback captures) are
+  mixed into VB-CABLE = Discord's mic; Discord is mixed into the second cable = the mic chosen in the program. Both
+  cables also carry the voice and the sounds. Programs hear Discord, not each other, so one second cable is enough.
+  - The third bus (`BusId.Tunnel`) always runs when a second cable exists, so its mic works without a tunnel too.
+    Every program and the voice cross device clocks through `Audio/Buffers/ClockBridge`.
+  - Never let anyone hear themselves: a program that listens to CABLE Output is not sent to Discord, and Discord on
+    the second cable is not sent back. The card says which mic to choose.
+  - **Not saved between starts, closes after 10 silent minutes**: a private call must not leak into Discord because of
+    a forgotten switch.
+  - UI: a card that is always on screen (the user's pick over a header button): `Views/TunnelsView` in «Пульт»,
+    `Views/TunnelsBar` as one row in «Док» and «Лента».
 - **No low-level keyboard hooks** (anti-cheat): hotkeys use RegisterHotKey.
 - **Logo.** Flat, in the style of the user's GitHub avatar (solid yellow `#FFEF03`): a yellow audio-editor waveform
   on a near-black (`#141414`) rounded tile. Icons are drawn by a script into `src/Xoard.App/Assets/` (`Xoard.ico`

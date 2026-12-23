@@ -17,12 +17,15 @@ public enum BusId
 
     /// <summary>VB-CABLE (CABLE Input): звуки + голос с микрофона.</summary>
     Cable = 1,
+
+    /// <summary>Второй виртуальный кабель (Hi-Fi Cable): звуки + голос + Discord — микрофон для игры и звонков.</summary>
+    Tunnel = 2,
 }
 
 /// <summary>
 /// Звуковой конвейер одной шины. <see cref="Read"/> зовёт только поток воспроизведения WASAPI:
-/// новые голоса → MixingSampleProvider → (голос, только VB-CABLE) → громкость шины → лимитер →
-/// защита от NaN → измеритель. Всегда возвращает полный блок: поток VB-CABLE не должен
+/// новые голоса → MixingSampleProvider → (голос с микрофона, только кабели) → громкость шины →
+/// (программы из туннелей, только кабели) → лимитер → защита от NaN → измеритель. Всегда возвращает полный блок: поток VB-CABLE не должен
 /// останавливаться (иначе кабель теряет начало и конец звуков, см. этап 0).
 /// </summary>
 internal sealed class BusRenderer : ISampleProvider
@@ -35,7 +38,8 @@ internal sealed class BusRenderer : ISampleProvider
     private readonly SmoothedGain gain;
     private readonly BusLimiter limiter;
     private readonly LevelMeter meter = new();
-    private readonly MicPassthrough? mic;
+    private readonly IBusSource? mic;
+    private readonly IBusSource? programs;
 
     private long framesRendered;
     private long callbacks;
@@ -50,12 +54,15 @@ internal sealed class BusRenderer : ISampleProvider
     private long allocatedBytes;
     private Exception? lastError;
 
-    public BusRenderer(BusId id, float initialGain, int rampMs, MicPassthrough? mic = null)
+    public BusRenderer(BusId id, float initialGain, int rampMs, IBusSource? mic = null, IBusSource? programs = null)
     {
-        if (mic is not null && id != BusId.Cable)
-            throw new ArgumentException("Голос с микрофона идёт только в шину VB-CABLE.", nameof(mic));
+        if (id == BusId.Headphones && mic is not null)
+            throw new ArgumentException("Голос с микрофона идёт только в виртуальные кабели.", nameof(mic));
+        if (id == BusId.Headphones && programs is not null)
+            throw new ArgumentException("Программы идут только в виртуальные кабели: в наушниках они и так слышны.", nameof(programs));
         Id = id;
         this.mic = mic;
+        this.programs = programs;
         gain = SmoothedGain.FromMilliseconds(rampMs, initialGain);
         limiter = new BusLimiter();
     }
@@ -165,6 +172,7 @@ internal sealed class BusRenderer : ISampleProvider
 
             mic?.MixInto(buffer);
             gain.Apply(buffer);
+            programs?.MixInto(buffer);
             limiter.Process(buffer);
             meter.Process(buffer);
         }

@@ -151,6 +151,66 @@ public class DeviceRouterTests
         Assert.Contains(plan.Issues, i => i.Code == IssueCode.DeviceRatesDiffer);
     }
 
+    private static readonly AudioEndpointInfo HiFiIn = Out("hifi-in", "Hi-Fi Cable Input (VB-Audio Hi-Fi Cable)", "VB-Audio Hi-Fi Cable");
+    private static readonly AudioEndpointInfo HiFiOut = In("hifi-out", "Hi-Fi Cable Output (VB-Audio Hi-Fi Cable)", "VB-Audio Hi-Fi Cable", 2);
+
+    private static DeviceSnapshot MachineWithHiFi(string defaultRender = "hp-arctis", string defaultCapture = "mic-arctis") => new(
+        [Realtek, Arctis, Cable16, HiFiIn, CableIn],
+        [CableOut, HiFiOut, ArctisMic],
+        DefaultEndpoints.Same(defaultRender, defaultCapture));
+
+    [Fact]
+    public void Second_cable_is_optional_and_does_not_replace_the_main_one()
+    {
+        var without = DeviceRouter.Resolve(Machine(), AudioSettings.Default);
+        Assert.Null(without.Tunnel);
+        Assert.Empty(without.Issues);
+
+        var plan = DeviceRouter.Resolve(MachineWithHiFi(), AudioSettings.Default);
+        Assert.Equal("cable-in", plan.Cable?.Device.Id);
+        Assert.Equal("cable-out", plan.CableCapture?.Id);
+        Assert.Equal("hifi-in", plan.Tunnel?.Device.Id);
+        Assert.Equal("hifi-out", plan.TunnelCapture?.Id);
+        Assert.Empty(plan.Issues);
+    }
+
+    [Fact]
+    public void Second_cable_as_windows_output_is_reported()
+    {
+        // Установщик кабеля делает его устройством по умолчанию — звук компьютера пропадает
+        var plan = DeviceRouter.Resolve(MachineWithHiFi(defaultRender: "hifi-in"), AudioSettings.Default);
+        Assert.Contains(plan.Issues, i => i.Code == IssueCode.DefaultOutputIsSecondCable);
+        Assert.Null(plan.Headphones);
+    }
+
+    [Fact]
+    public void Second_cable_is_never_a_microphone_or_headphones()
+    {
+        var byDefault = DeviceRouter.Resolve(MachineWithHiFi(defaultCapture: "hifi-out"), AudioSettings.Default);
+        Assert.Null(byDefault.Mic);
+
+        var chosen = DeviceRouter.Resolve(MachineWithHiFi(), AudioSettings.Default with { MicDeviceId = "hifi-out", HeadphonesDeviceId = "hifi-in" });
+        Assert.Equal("mic-arctis", chosen.Mic?.Device.Id);
+        Assert.Equal("hp-arctis", chosen.Headphones?.Device.Id);
+    }
+
+    [Fact]
+    public void Second_cable_with_different_rates_is_reported()
+    {
+        var s = MachineWithHiFi() with { Inputs = [CableOut, HiFiOut with { SampleRate = 44_100 }, ArctisMic] };
+        Assert.Contains(DeviceRouter.Resolve(s, AudioSettings.Default).Issues, i => i.Code == IssueCode.SecondCableRatesDiffer);
+    }
+
+    [Theory]
+    [InlineData("Hi-Fi Cable Input (VB-Audio Hi-Fi Cable)", "VB-Audio Hi-Fi Cable", 0)]
+    [InlineData("CABLE-A Output (VB-Audio Cable A)", "VB-Audio Cable A", 1)]
+    [InlineData("CABLE-B Input (VB-Audio Cable B)", "VB-Audio Cable B", 2)]
+    [InlineData("CABLE Input (VB-Audio Virtual Cable)", "VB-Audio Virtual Cable", null)]
+    [InlineData("VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)", "VB-Audio VoiceMeeter VAIO", null)]
+    [InlineData("Headphones (Arctis Nova 7)", "Arctis Nova 7", null)]
+    public void Second_cable_is_recognised_by_name(string name, string adapter, int? expected) =>
+        Assert.Equal(expected, Out("x", name, adapter).SecondCableRank);
+
     [Theory]
     [InlineData("Stereo Mix (Realtek(R) Audio)", "", LoopbackRisk.Loopback)]
     [InlineData("Steam Streaming Microphone", "Steam Streaming Microphone", LoopbackRisk.Loopback)]

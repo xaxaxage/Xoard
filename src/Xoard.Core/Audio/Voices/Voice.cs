@@ -41,8 +41,8 @@ internal sealed class Voice
 
     public DateTimeOffset CreatedAt { get; }
 
-    /// <summary>Отводы по шинам: [0] — наушники, [1] — VB-CABLE.</summary>
-    public VoiceTap?[] Taps { get; } = new VoiceTap?[2];
+    /// <summary>Отводы по шинам (<c>BusId</c>): [0] — наушники, [1] — VB-CABLE, [2] — второй кабель.</summary>
+    public VoiceTap?[] Taps { get; } = new VoiceTap?[3];
 
     // Состояние для событий: меняет только управляющий поток
     public bool StartedRaised { get; set; }
